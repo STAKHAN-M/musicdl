@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import importlib.util
+import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -47,9 +50,12 @@ def _banner(dest: Path) -> None:
 def _fmt_source(idx: int, dep: "deps.Dependency") -> str:
     if dep.available:
         return f"  [bold cyan]{idx}.[/bold cyan] {dep.label}"
-    return (
-        f"  [dim]{idx}. {dep.label}  [red][indisponible][/red][/dim]"
+    reason = (
+        "non pris en charge sur Android"
+        if dep is deps.SPOTIFY and config.is_termux()
+        else "indisponible"
     )
+    return f"  [dim]{idx}. {dep.label}  [red]\\[{reason}][/red][/dim]"
 
 
 def main_menu() -> None:
@@ -89,29 +95,45 @@ def _guard(dep: "deps.Dependency") -> bool:
         return True
     console.print(f"\n[red]{dep.label} indisponible.[/red]")
     if dep.hint:
-        console.print(f"[dim]{dep.hint}[/dim]")
+        console.print(f"[yellow]{dep.hint}[/yellow]")
     _pause()
     return False
 
 
+def _update_command() -> list[str] | None:
+    """Build an in-place upgrade command for the running interpreter.
+
+    `uv sync` was used before, but it breaks on Termux (pip venv, no uv.lock
+    compatible env) and, being exact, uninstalled spotdl on desktop when the
+    `spotify` extra was not passed. Upgrading in place avoids both.
+    """
+    packages = ["yt-dlp", "scdl"]
+    # Only upgrade spotdl if already present: on Termux pip would try to
+    # build pydantic-core from source and fail.
+    if importlib.util.find_spec("spotdl") is not None:
+        packages.append("spotdl")
+    if importlib.util.find_spec("pip") is not None:
+        return [sys.executable, "-m", "pip", "install", "-U", *packages]
+    uv = shutil.which("uv")
+    if uv:
+        # uv-created venvs ship without pip.
+        return [uv, "pip", "install", "--python", sys.executable, "-U", *packages]
+    return None
+
+
 def _update_packages() -> None:
-    console.print("\n[bold]Mise a jour de yt-dlp, spotdl, scdl...[/bold]\n")
-    cmd = [
-        "uv",
-        "sync",
-        "--upgrade-package",
-        "yt-dlp",
-        "--upgrade-package",
-        "spotdl",
-        "--upgrade-package",
-        "scdl",
-    ]
+    cmd = _update_command()
+    if cmd is None:
+        console.print(
+            "[red]Ni pip ni uv disponibles pour mettre a jour les paquets.[/red]"
+        )
+        _pause()
+        return
+    console.print(f"\n[bold]Mise a jour de {', '.join(cmd[cmd.index('-U') + 1:])}...[/bold]\n")
     try:
         rc = subprocess.run(cmd).returncode
-    except FileNotFoundError:
-        console.print(
-            "[red]`uv` introuvable dans le PATH. Lance l'outil via `uv run musicdl`.[/red]"
-        )
+    except OSError as e:
+        console.print(f"[red]Impossible de lancer la mise a jour : {e}[/red]")
         _pause()
         return
     if rc == 0:

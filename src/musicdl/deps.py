@@ -6,6 +6,8 @@ import importlib.util
 import shutil
 from dataclasses import dataclass
 
+from musicdl.config import is_termux
+
 
 @dataclass(frozen=True)
 class Dependency:
@@ -24,11 +26,21 @@ class Dependency:
 
 
 YOUTUBE = Dependency("YouTube / YouTube Music", module="yt_dlp")
+_SPOTIFY_TERMUX_HINT = (
+    "Spotify n'est pas pris en charge sur Android/Termux : spotdl depend de "
+    "pydantic-core, qui n'a pas de version Android et ne compile pas sur le "
+    "telephone.\n"
+    "Alternative : cherche le titre ou l'album sur YouTube Music et colle le "
+    "lien music.youtube.com dans l'option YouTube (bonnes metadonnees, "
+    "rangement Artiste/Album)."
+)
+
 SPOTIFY = Dependency(
     "Spotify",
     module="spotdl",
-    hint='installer avec : pip install "musicdl[spotify]" '
-         "(indisponible sur Termux, voir README)",
+    hint=_SPOTIFY_TERMUX_HINT
+    if is_termux()
+    else 'installer avec : pip install "musicdl[spotify]" (ou uv sync --extra spotify)',
 )
 SOUNDCLOUD = Dependency("SoundCloud", module="scdl")
 

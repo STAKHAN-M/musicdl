@@ -22,11 +22,14 @@ def _template(dest: Path, content_type: ContentType) -> str:
             / "%(playlist|Playlist)s"
             / "%(playlist_index)03d - %(artist|Inconnu)s - %(title)s.%(ext)s"
         )
+    # Plain YouTube videos have no artist/album/track_number (only YT Music
+    # "Art Tracks" do): fall back to the playlist title / index, then "Singles".
+    # `artist` itself is backfilled from the uploader in _base_cmd.
     return str(
         dest
         / "%(artist|Inconnu)s"
-        / "%(album|Divers)s"
-        / "%(track_number|0)02d - %(title)s.%(ext)s"
+        / "%(album,playlist_title|Singles)s"
+        / "%(track_number,playlist_index|0)02d - %(title)s.%(ext)s"
     )
 
 
@@ -44,6 +47,15 @@ def _base_cmd(
         str(archive),
         "-o",
         output,
+        # Backfill artist from the channel name when YouTube gives none, and
+        # strip the " - Topic" suffix of auto-generated artist channels. Runs
+        # before the output template is evaluated, so it fixes folders AND tags.
+        "--parse-metadata",
+        "%(artist,uploader)s:%(artist)s",
+        "--replace-in-metadata",
+        "artist",
+        r" - Topic$",
+        "",
         "--add-metadata",
         "--embed-thumbnail",
         "--ignore-errors",
